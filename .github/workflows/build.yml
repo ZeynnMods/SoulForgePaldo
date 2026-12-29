@@ -33,6 +33,9 @@ jobs:
             unzip -q -o SoulForge*.zip || { echo "::error::Upload SoulForge.zip to the repository"; exit 1; }
           fi
 
+      - name: Fix 26.3 rename
+        run: sed -i 's/context\.getOptionalParameter(/context.getOptional(/g' src/main/java/dev/zeyn/souls/Corruption.java
+
       - name: Build mod JAR
         shell: bash
         run: gradle build --no-daemon --stacktrace 2>&1 | tee build.log
