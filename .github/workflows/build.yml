@@ -1,0 +1,78 @@
+name: Build SoulForge
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Minecraft 26.3
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.8.0'
+
+      - name: Unzip project
+        run: |
+          if [ ! -f build.gradle ]; then
+            unzip -q -o SoulForge*.zip || { echo "::error::Upload SoulForge.zip to the repository"; exit 1; }
+          fi
+
+      - name: Build mod JAR
+        shell: bash
+        run: gradle build --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v7
+        with:
+          name: SoulForge-26.3
+          path: build/libs/SoulForge-26.3.jar
+          if-no-files-found: error
+
+      - name: Boot test server
+        shell: bash
+        env:
+          SOULFORGE_SMOKETEST: '1'
+        run: |
+          mkdir -p run
+          echo 'eula=true' > run/eula.txt
+          # The self test generates chunks in one tick, so turn the watchdog off.
+          echo 'max-tick-time=-1' > run/server.properties
+          timeout --kill-after=30s 900s gradle runServer --no-daemon --stacktrace 2>&1 | tee server.log
+          grep -E 'SOULFORGE (ORE SAMPLE|PRICES)' run/logs/latest.log | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -F 'SOULFORGE SELFTEST PASSED' run/logs/latest.log
+
+      - name: Upload price list
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: SoulForge-prices
+          path: run/config/soulforge-prices.csv
+          if-no-files-found: ignore
+
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo "### Errors"
+            echo '```'
+            cat build.log server.log 2>/dev/null \
+              | grep -E -A6 'error:|What went wrong|SELFTEST FAILED|Mixin apply|Exception' \
+              | head -n 80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
